@@ -1,0 +1,159 @@
+package com.nih.medicinereminder;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** 把所有开启的提醒排进 AlarmManager；每次增删改/开机/触发后重新排一遍。 */
+public final class Scheduler {
+
+    private Scheduler() {}
+
+    private static int requestCode(long id, int index) {
+        return (int) ((id % 100000L) * 20L + index + 1);
+    }
+
+    private static PendingIntent pending(Context ctx, long id, int index, String time, boolean snooze) {
+        Intent intent = new Intent(ctx, AlarmReceiver.class);
+        intent.setAction("com.nih.medicinereminder.FIRE_" + id + "_" + index + (snooze ? "_snooze" : ""));
+        intent.putExtra("id", id);
+        intent.putExtra("time", time);
+        intent.putExtra("snooze", snooze);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(ctx, requestCode(id, index), intent, flags);
+    }
+
+    /** 计算某个时间点下一次触发的毫秒数；已过期返回 -1。 */
+    public static long nextTrigger(Store.Reminder r, String time) {
+        try {
+            String[] hm = time.split(":");
+            int h = Integer.parseInt(hm[0]), m = Integer.parseInt(hm[1]);
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            cal.set(Calendar.HOUR_OF_DAY, h);
+            cal.set(Calendar.MINUTE, m);
+            if (r.daily) {
+                if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                    cal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+                return cal.getTimeInMillis();
+            } else {
+                String[] ymd = r.date.split("-");
+                cal.set(Calendar.YEAR, Integer.parseInt(ymd[0]));
+                cal.set(Calendar.MONTH, Integer.parseInt(ymd[1]) - 1);
+                cal.set(Calendar.DAY_OF_MONTH, Integer.parseInt(ymd[2]));
+                long t = cal.getTimeInMillis();
+                return t > System.currentTimeMillis() ? t : -1;
+            }
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** 最近一次提醒（用于首页显示），没有返回 null。 */
+    public static String nextLabel(Context ctx) {
+        long best = Long.MAX_VALUE;
+        Store.Reminder bestR = null;
+        for (Store.Reminder r : Store.load(ctx)) {
+            if (!r.enabled) continue;
+            for (String t : r.times) {
+                long when = nextTrigger(r, t);
+                if (when > 0 && when < best) { best = when; bestR = r; }
+            }
+        }
+        if (bestR == null) return null;
+        Calendar now = Calendar.getInstance();
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(best);
+        String day;
+        if (cal.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+                && cal.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)) {
+            day = "今天";
+        } else {
+            Calendar tomorrow = Calendar.getInstance();
+            tomorrow.add(Calendar.DAY_OF_YEAR, 1);
+            if (cal.get(Calendar.YEAR) == tomorrow.get(Calendar.YEAR)
+                    && cal.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR)) {
+                day = "明天";
+            } else {
+                day = new SimpleDateFormat("M月d日", Locale.CHINA).format(new Date(best));
+            }
+        }
+        String hm = new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(best));
+        return "下一次：" + day + " " + hm + " 吃" + bestR.name;
+    }
+
+    public static boolean canExact(Context ctx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    private static void setAlarm(Context ctx, AlarmManager am, long when, PendingIntent pi) {
+        // 用系统闹钟级触发(setAlarmClock)：不需要「精确闹钟」权限、不被省电模式推迟，
+        // 这是修「到点没提醒」的关键。状态栏会显示闹钟图标，属正常现象。
+        try {
+            Intent show = new Intent(ctx, MainActivity.class);
+            show.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent showPi = PendingIntent.getActivity(ctx, 777001, show, flags);
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, showPi), pi);
+            return;
+        } catch (Exception ignored) {}
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, when, pi);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** 取消某条提醒的全部闹钟（最多 19 个时间点）。 */
+    public static void cancelReminder(Context ctx, long id) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        for (int i = 0; i < 19; i++) {
+            PendingIntent pi = pending(ctx, id, i, "", false);
+            am.cancel(pi);
+        }
+    }
+
+    /** 重新排全部提醒。 */
+    public static void scheduleAll(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        List<Store.Reminder> list = Store.load(ctx);
+        for (Store.Reminder r : list) {
+            cancelReminder(ctx, r.id);
+            if (!r.enabled) continue;
+            for (int i = 0; i < r.times.size() && i < 19; i++) {
+                long when = nextTrigger(r, r.times.get(i));
+                if (when > 0) {
+                    setAlarm(ctx, am, when, pending(ctx, r.id, i, r.times.get(i), false));
+                }
+            }
+        }
+    }
+
+    /** 10 分钟后再提醒一次（用独立槽位 19，不影响正常排期）。 */
+    public static void snooze(Context ctx, long id, String time, int minutes) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        long when = System.currentTimeMillis() + minutes * 60_000L;
+        setAlarm(ctx, am, when, pending(ctx, id, 19, time, true));
+    }
+}
