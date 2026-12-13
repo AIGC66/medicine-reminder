@@ -32,8 +32,23 @@ public final class Scheduler {
         return PendingIntent.getBroadcast(ctx, requestCode(id, index), intent, flags);
     }
 
+    private static String firedKey(long id, String time) {
+        return "fired_" + id + "_" + time;
+    }
+
+    /** 记录某次提醒已触发（防重复响、防重排推到明天）。 */
+    public static void markFired(Context ctx, long id, String time) {
+        ctx.getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE)
+                .edit().putLong(firedKey(id, time), System.currentTimeMillis()).apply();
+    }
+
+    public static long lastFired(Context ctx, long id, String time) {
+        return ctx.getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE)
+                .getLong(firedKey(id, time), 0);
+    }
+
     /** 计算某个时间点下一次触发的毫秒数；已过期返回 -1。 */
-    public static long nextTrigger(Store.Reminder r, String time) {
+    public static long nextTrigger(Context ctx, Store.Reminder r, String time) {
         try {
             String[] hm = time.split(":");
             int h = Integer.parseInt(hm[0]), m = Integer.parseInt(hm[1]);
@@ -43,7 +58,15 @@ public final class Scheduler {
             cal.set(Calendar.HOUR_OF_DAY, h);
             cal.set(Calendar.MINUTE, m);
             if (r.daily) {
-                if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                long now = System.currentTimeMillis();
+                long target = cal.getTimeInMillis();
+                if (target <= now) {
+                    // 刚到整点(90秒内)且这次还没响过：立刻触发，别因为重排推到明天，
+                    // 这是「设6点、6点01才响/干脆不响」的一个来源。
+                    if (ctx != null && now - target < 90_000L
+                            && lastFired(ctx, r.id, time) < target) {
+                        return now + 500L;
+                    }
                     cal.add(Calendar.DAY_OF_YEAR, 1);
                 }
                 return cal.getTimeInMillis();
@@ -67,7 +90,7 @@ public final class Scheduler {
         for (Store.Reminder r : Store.load(ctx)) {
             if (!r.enabled) continue;
             for (String t : r.times) {
-                long when = nextTrigger(r, t);
+                long when = nextTrigger(ctx, r, t);
                 if (when > 0 && when < best) { best = when; bestR = r; }
             }
         }
@@ -141,7 +164,7 @@ public final class Scheduler {
             cancelReminder(ctx, r.id);
             if (!r.enabled) continue;
             for (int i = 0; i < r.times.size() && i < 19; i++) {
-                long when = nextTrigger(r, r.times.get(i));
+                long when = nextTrigger(ctx, r, r.times.get(i));
                 if (when > 0) {
                     setAlarm(ctx, am, when, pending(ctx, r.id, i, r.times.get(i), false));
                 }

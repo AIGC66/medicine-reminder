@@ -11,7 +11,8 @@ PLATFORM_JAR="$SDK/platforms/android-34/android.jar"
 OUT="$HOME/workspace/your_files/吃药提醒.apk"
 KEYSTORE="build/release.keystore"
 # 签名密码放本地 build/keystore.pass（不进仓库）
-[ -f build/keystore.pass ] || { mkdir -p build; printf 'change-me-123' > build/keystore.pass; }
+[ -f build/keystore.pass ] || { mkdir -p build; head -c 18 /dev/urandom | base64 | tr -d '/+=
+' > build/keystore.pass; }
 STOREPASS="$(cat build/keystore.pass)"
 KEYPASS="$STOREPASS"
 rm -rf build/gen build/classes build/dex build/compiled.zip build/app-unsigned.apk build/app.apk build/app-aligned.apk

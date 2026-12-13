@@ -1,7 +1,9 @@
 package com.nih.medicinereminder;
 
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -241,6 +243,48 @@ public class UpdateChecker {
                 MAIN.post(() -> cb.onError(msg));
             }
         }).start();
+    }
+
+    /**
+     * 静默安装：用 PackageInstaller 会话并声明不需要用户确认。
+     * Android 12+ 且本应用是该应用的安装来源时可真正免确认；
+     * 否则系统会回调 STATUS_PENDING_USER_ACTION，由 InstallReceiver 弹确认。
+     * 会话失败时降级为打开系统安装器。
+     */
+    public static void installApkSilent(Context ctx, File apkFile) {
+        try {
+            PackageInstaller installer = ctx.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(ctx.getPackageName());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.setRequireUserAction(
+                        PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            }
+            int sessionId = installer.createSession(params);
+            PackageInstaller.Session session = installer.openSession(sessionId);
+            java.io.OutputStream out = session.openWrite("update.apk", 0, apkFile.length());
+            java.io.InputStream in = new java.io.FileInputStream(apkFile);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            session.fsync(out);
+            out.close();
+            in.close();
+            Intent result = new Intent(ctx, InstallReceiver.class);
+            result.setAction(InstallReceiver.ACTION);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_MUTABLE;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, sessionId, result, flags);
+            session.commit(pi.getIntentSender());
+            session.close();
+        } catch (Exception e) {
+            installApk(ctx, apkFile);
+        }
     }
 
     public static void installApk(Context ctx, File apkFile) {

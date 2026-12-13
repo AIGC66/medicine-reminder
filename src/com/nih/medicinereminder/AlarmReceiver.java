@@ -42,6 +42,15 @@ public class AlarmReceiver extends BroadcastReceiver {
         Store.Reminder r = Store.find(context, id);
         if (r == null) return;
         if (!r.enabled && !snooze) return;
+        if (!snooze) {
+            long last = Scheduler.lastFired(context, id, time);
+            if (System.currentTimeMillis() - last < 120_000L) {
+                // 同一次提醒已响过(补响/重排造成)，不重复响，只把下一次排好
+                Scheduler.scheduleAll(context);
+                return;
+            }
+            Scheduler.markFired(context, id, time);
+        }
 
         // 先发全屏通知（锁屏弹大字界面），再启动响铃服务
         NotificationManager nm =
@@ -77,7 +86,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (!r.daily && !snooze) {
             boolean hasLater = false;
             for (String t : r.times) {
-                if (Scheduler.nextTrigger(r, t) > 0) { hasLater = true; break; }
+                if (Scheduler.nextTrigger(context, r, t) > 0) { hasLater = true; break; }
             }
             if (!hasLater) {
                 r.enabled = false;

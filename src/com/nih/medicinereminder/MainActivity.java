@@ -433,7 +433,7 @@ public class MainActivity extends Activity {
             c2.addView(dateBtn, matchWrap(10));
         }
 
-        c2.addView(text("吃药时间（可以加多个）", 20, INK, true), matchWrap(18));
+        c2.addView(text("吃药时间（可以加多个，点时间可修改）", 20, INK, true), matchWrap(18));
         Collections.sort(r.times);
         for (final String t : new ArrayList<>(r.times)) {
             LinearLayout row = new LinearLayout(this);
@@ -441,8 +441,11 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(rounded(Color.parseColor("#E8F5EC"), 14));
             row.setPadding(dp(16), dp(8), dp(8), dp(8));
-            TextView tv = text(t, 30, GREEN_DARK, true);
+            TextView tv = text(t + "  ›", 30, GREEN_DARK, true);
             row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTimePicker(t); }
+            });
             Button del = bigButton("删除", Color.TRANSPARENT, Color.parseColor("#B3261E"), 18);
             del.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -614,7 +617,7 @@ public class MainActivity extends Activity {
         if (!editing.daily) {
             boolean anyFuture = false;
             for (String t : editing.times) {
-                if (Scheduler.nextTrigger(editing, t) > 0) { anyFuture = true; break; }
+                if (Scheduler.nextTrigger(this, editing, t) > 0) { anyFuture = true; break; }
             }
             if (!anyFuture) { toast("这个日期的时间已经过了，请选未来的日期时间"); return false; }
         }
@@ -665,15 +668,153 @@ public class MainActivity extends Activity {
     }
 
     private void pickTime() {
+        showTimePicker(null);
+    }
+
+    /**
+     * 时/分分别用大按钮调节的选择器。
+     * initial 为空时默认跟随设备当前时间；不为空时修改那个已有时间。
+     */
+    private void showTimePicker(final String initial) {
         captureInputs();
-        new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
-            @Override public void onTimeSet(TimePicker view, int hour, int minute) {
-                String t = String.format(Locale.CHINA, "%02d:%02d", hour, minute);
-                if (!editing.times.contains(t)) editing.times.add(t);
-                else toast("这个时间已经有了");
-                showEdit(editing);
+        Calendar now = Calendar.getInstance();
+        final int[] hm = new int[2];
+        if (initial != null) {
+            try {
+                String[] parts = initial.split(":");
+                hm[0] = Integer.parseInt(parts[0]);
+                hm[1] = Integer.parseInt(parts[1]);
+            } catch (Exception e) {
+                hm[0] = now.get(Calendar.HOUR_OF_DAY);
+                hm[1] = now.get(Calendar.MINUTE);
             }
-        }, 8, 0, true).show();
+        } else {
+            hm[0] = now.get(Calendar.HOUR_OF_DAY);
+            hm[1] = now.get(Calendar.MINUTE);
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(16), dp(20), dp(8));
+
+        final TextView deviceTime = text("", 17, MUTED, false);
+        deviceTime.setGravity(Gravity.CENTER);
+        root.addView(deviceTime);
+        final android.os.Handler ticker = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                Calendar c = Calendar.getInstance();
+                deviceTime.setText(String.format(Locale.CHINA,
+                        "设备当前时间 %02d:%02d:%02d",
+                        c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.SECOND)));
+                ticker.postDelayed(this, 1000);
+            }
+        };
+        ticker.post(tick);
+
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setGravity(Gravity.CENTER);
+
+        final TextView hourVal = text("", 56, GREEN_DARK, true);
+        final TextView minVal = text("", 56, GREEN_DARK, true);
+        hourVal.setGravity(Gravity.CENTER);
+        minVal.setGravity(Gravity.CENTER);
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                hourVal.setText(String.format(Locale.CHINA, "%02d", hm[0]));
+                minVal.setText(String.format(Locale.CHINA, "%02d", hm[1]));
+            }
+        };
+
+        cols.addView(timeColumn("时", hourVal, new View.OnClickListener() {
+            @Override public void onClick(View v) { hm[0] = (hm[0] + 1) % 24; refresh.run(); }
+        }, new View.OnClickListener() {
+            @Override public void onClick(View v) { hm[0] = (hm[0] + 23) % 24; refresh.run(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView colon = text(":", 48, INK, true);
+        cols.addView(colon);
+        cols.addView(timeColumn("分", minVal, new View.OnClickListener() {
+            @Override public void onClick(View v) { hm[1] = (hm[1] + 1) % 60; refresh.run(); }
+        }, new View.OnClickListener() {
+            @Override public void onClick(View v) { hm[1] = (hm[1] + 59) % 60; refresh.run(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(cols, matchWrap(10));
+        refresh.run();
+
+        // 分钟快捷: 整点/一刻/半点/三刻
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        final int[] quickMin = {0, 15, 30, 45};
+        for (final int qm : quickMin) {
+            Button chip = bigButton(String.format(Locale.CHINA, ":%02d", qm),
+                    Color.parseColor("#E3EDE5"), INK, 18);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+            cp.leftMargin = dp(4); cp.rightMargin = dp(4);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { hm[1] = qm; refresh.run(); }
+            });
+            chips.addView(chip, cp);
+        }
+        root.addView(chips, matchWrap(12));
+
+        Button nowBtn = bigButton("设为设备当前时间", Color.WHITE, GREEN_DARK, 18);
+        GradientDrawable ng = rounded(Color.WHITE, 14);
+        ng.setStroke(dp(2), GREEN);
+        nowBtn.setBackground(ng);
+        nowBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Calendar c = Calendar.getInstance();
+                hm[0] = c.get(Calendar.HOUR_OF_DAY);
+                hm[1] = c.get(Calendar.MINUTE);
+                refresh.run();
+            }
+        });
+        LinearLayout.LayoutParams np = matchWrap(12);
+        np.height = dp(54);
+        root.addView(nowBtn, np);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(initial == null ? "添加吃药时间" : "修改吃药时间")
+                .setView(root)
+                .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        ticker.removeCallbacks(tick);
+                        String t = String.format(Locale.CHINA, "%02d:%02d", hm[0], hm[1]);
+                        if (initial != null) editing.times.remove(initial);
+                        if (!editing.times.contains(t)) editing.times.add(t);
+                        else toast("这个时间已经有了");
+                        showEdit(editing);
+                    }
+                })
+                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        ticker.removeCallbacks(tick);
+                    }
+                })
+                .create();
+        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            @Override public void onCancel(DialogInterface d) { ticker.removeCallbacks(tick); }
+        });
+        dialog.show();
+    }
+
+    private LinearLayout timeColumn(String label, TextView value,
+                                    View.OnClickListener plus, View.OnClickListener minus) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView lab = text(label, 18, MUTED, true);
+        lab.setGravity(Gravity.CENTER);
+        col.addView(lab);
+        Button up = bigButton("＋", GREEN, Color.WHITE, 30);
+        up.setOnClickListener(plus);
+        col.addView(up, new LinearLayout.LayoutParams(dp(96), dp(64)));
+        col.addView(value, new LinearLayout.LayoutParams(dp(110), -2));
+        Button down = bigButton("－", Color.parseColor("#E3EDE5"), INK, 30);
+        down.setOnClickListener(minus);
+        col.addView(down, new LinearLayout.LayoutParams(dp(96), dp(64)));
+        return col;
     }
 
     // ---------- 自定义录音 ----------
@@ -809,18 +950,14 @@ public class MainActivity extends Activity {
 
     // ---------- 软件内更新 ----------
     private void maybeAutoCheckUpdate() {
+        AutoUpdateReceiver.scheduleNext(this); // 后台每6小时自动查一次
         android.content.SharedPreferences prefs =
                 getSharedPreferences(Store.PREFS, MODE_PRIVATE);
         long last = prefs.getLong("lastUpdateCheck", 0);
         long now = System.currentTimeMillis();
-        if (now - last < UpdateChecker.AUTO_CHECK_INTERVAL_MS) return;
+        if (now - last < 30L * 60 * 1000) return;
         prefs.edit().putLong("lastUpdateCheck", now).apply();
-        UpdateChecker.checkForUpdate(this, new UpdateChecker.CheckCallback() {
-            @Override public void onResult(UpdateChecker.UpdateInfo info) {
-                if (info.available && !isFinishing() && editing == null) showUpdateDialog(info);
-            }
-            @Override public void onError(String message) { }
-        });
+        AutoUpdateReceiver.checkAndAutoUpdate(this);
     }
 
     private void checkUpdateManual() {
@@ -887,8 +1024,8 @@ public class MainActivity extends Activity {
             @Override public void onProgress(int percent) { pd.setProgress(percent); }
             @Override public void onDone(File apkFile) {
                 pd.dismiss();
-                toast("下载完成，正在打开安装器");
-                UpdateChecker.installApk(MainActivity.this, apkFile);
+                toast("下载完成，正在自动安装");
+                UpdateChecker.installApkSilent(MainActivity.this, apkFile);
             }
             @Override public void onError(String message) {
                 pd.dismiss();
