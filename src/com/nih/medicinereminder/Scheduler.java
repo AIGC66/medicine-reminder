@@ -172,6 +172,36 @@ public final class Scheduler {
         }
     }
 
+    private static PendingIntent missedPending(Context ctx, long id, String time, int round) {
+        Intent intent = new Intent(ctx, AlarmReceiver.class);
+        intent.setAction("com.nih.medicinereminder.MISSED_" + id + "_" + time + "_" + round);
+        intent.putExtra("id", id);
+        intent.putExtra("time", time);
+        intent.putExtra("round", round);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        int code = 2000000 + (int) (id % 100000L) * 4 + round;
+        return PendingIntent.getBroadcast(ctx, code, intent, flags);
+    }
+
+    /** 漏服链：round=1 为10分钟后再响一次，round=2 为再过15分钟记漏服。 */
+    public static void scheduleMissedCheck(Context ctx, long id, String time, int round, int delayMinutes) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        long when = System.currentTimeMillis() + delayMinutes * 60_000L;
+        setAlarm(ctx, am, when, missedPending(ctx, id, time, round));
+    }
+
+    public static void cancelMissedChecks(Context ctx, long id, String time) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        for (int round = 1; round <= 2; round++) {
+            am.cancel(missedPending(ctx, id, time, round));
+        }
+        // 顺带取消待响的稍后提醒
+        am.cancel(pending(ctx, id, 19, time, true));
+    }
+
     /** 10 分钟后再提醒一次（用独立槽位 19，不影响正常排期）。 */
     public static void snooze(Context ctx, long id, String time, int minutes) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);

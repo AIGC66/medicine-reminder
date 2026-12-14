@@ -20,6 +20,8 @@ public class AlarmActivity extends Activity {
 
     private long reminderId = -1;
     private String time = "";
+    private int round = 0;
+    private boolean testMode = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,6 +53,8 @@ public class AlarmActivity extends Activity {
         reminderId = intent.getLongExtra("id", -1);
         time = intent.getStringExtra("time");
         if (time == null) time = "";
+        round = intent.getIntExtra("round", 0);
+        testMode = intent.getBooleanExtra("test", false);
     }
 
     private void ensureService() {
@@ -91,7 +95,7 @@ public class AlarmActivity extends Activity {
         root.setBackground(bg);
 
         TextView clock = new TextView(this);
-        clock.setText(time.isEmpty() ? "" : time);
+        clock.setText((time.isEmpty() ? "" : time) + (round == 1 ? " · 第2次提醒" : ""));
         clock.setTextSize(30);
         clock.setTextColor(Color.parseColor("#8D5A00"));
         clock.setGravity(Gravity.CENTER);
@@ -141,7 +145,7 @@ public class AlarmActivity extends Activity {
         taken.setMinHeight(dp(92));
         taken.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                AlarmReceiver.markTaken(AlarmActivity.this, reminderId);
+                if (!testMode) AlarmReceiver.markTaken(AlarmActivity.this, reminderId, time);
                 AlarmReceiver.stopService(AlarmActivity.this);
                 Toast.makeText(AlarmActivity.this, "好，已记录吃药", Toast.LENGTH_LONG).show();
                 finish();
@@ -160,6 +164,7 @@ public class AlarmActivity extends Activity {
         sp.topMargin = dp(18);
         snooze.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                Scheduler.cancelMissedChecks(AlarmActivity.this, reminderId, time);
                 Scheduler.snooze(AlarmActivity.this, reminderId, time, 10);
                 AlarmReceiver.stopService(AlarmActivity.this);
                 Toast.makeText(AlarmActivity.this, "10 分钟后再提醒你吃药", Toast.LENGTH_LONG).show();

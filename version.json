@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.4",
-  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.4/medicine-reminder-v1.4.apk",
-  "changelog": "时间选择改成时/分大按钮精准调节，默认跟随设备当前时间，点已有时间可修改；修准点：整点触发不再被重排推迟；增加自动静默更新：后台定时检查新版，自动下载安装。"
+  "versionCode": 6,
+  "versionName": "1.5",
+  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.5/medicine-reminder-v1.5.apk",
+  "changelog": "新增漏服再提醒：到点10分钟没确认自动再响一次，25分钟还没确认记为漏服并通知；新增打卡记录：首页看今天和最近7天已吃/漏服次数与明细。"
 }

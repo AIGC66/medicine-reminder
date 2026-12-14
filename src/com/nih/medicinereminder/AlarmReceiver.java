@@ -25,24 +25,42 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (time == null) time = "";
 
         if (ACTION_TAKEN.equals(action)) {
-            markTaken(context, id);
+            markTaken(context, id, time);
             stopService(context);
             Toast.makeText(context, "好，已记录吃药", Toast.LENGTH_LONG).show();
             return;
         }
         if (ACTION_SNOOZE.equals(action)) {
+            Scheduler.cancelMissedChecks(context, id, time);
             Scheduler.snooze(context, id, time, 10);
             stopService(context);
             Toast.makeText(context, "10 分钟后再提醒你吃药", Toast.LENGTH_LONG).show();
             return;
         }
 
-        // 到点触发
+        // 到点触发（round: 0=首次, 1=漏服再提醒, 2=记漏服检查）
         boolean snooze = intent.getBooleanExtra("snooze", false);
+        int round = intent.getIntExtra("round", 0);
         Store.Reminder r = Store.find(context, id);
         if (r == null) return;
-        if (!r.enabled && !snooze) return;
-        if (!snooze) {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date());
+        if (round == 2) {
+            if (!Store.hasTakenRecord(context, id, today, time)) {
+                Store.Record rec = new Store.Record();
+                rec.reminderId = id;
+                rec.name = r.name;
+                rec.date = today;
+                rec.time = time;
+                rec.taken = false;
+                rec.ts = System.currentTimeMillis();
+                Store.addRecord(context, rec);
+                notifyMissed(context, r, time);
+            }
+            return;
+        }
+        if (round == 1 && Store.hasTakenRecord(context, id, today, time)) return;
+        if (!r.enabled && !snooze && round == 0) return;
+        if (!snooze && round == 0) {
             long last = Scheduler.lastFired(context, id, time);
             if (System.currentTimeMillis() - last < 120_000L) {
                 // 同一次提醒已响过(补响/重排造成)，不重复响，只把下一次排好
@@ -79,11 +97,16 @@ public class AlarmReceiver extends BroadcastReceiver {
             act.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             act.putExtra("id", id);
             act.putExtra("time", time);
+            act.putExtra("round", round);
             context.startActivity(act);
         } catch (Exception ignored) {}
 
+        // 漏服链：首次响后10分钟没确认就再响一次，再过15分钟记漏服
+        if (round == 0) Scheduler.scheduleMissedCheck(context, id, time, 1, 10);
+        else if (round == 1) Scheduler.scheduleMissedCheck(context, id, time, 2, 15);
+
         // 指定某一天的提醒：最后一个时间点响过之后自动关闭
-        if (!r.daily && !snooze) {
+        if (!r.daily && !snooze && round == 0) {
             boolean hasLater = false;
             for (String t : r.times) {
                 if (Scheduler.nextTrigger(context, r, t) > 0) { hasLater = true; break; }
@@ -97,12 +120,49 @@ public class AlarmReceiver extends BroadcastReceiver {
         Scheduler.scheduleAll(context);
     }
 
-    static void markTaken(Context context, long id) {
+    static void markTaken(Context context, long id, String time) {
         Store.Reminder r = Store.find(context, id);
         if (r != null) {
             r.lastTaken = new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date());
             Store.upsert(context, r);
+            Store.Record rec = new Store.Record();
+            rec.reminderId = id;
+            rec.name = r.name;
+            rec.date = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date());
+            rec.time = time == null ? "" : time;
+            rec.taken = true;
+            rec.ts = System.currentTimeMillis();
+            Store.addRecord(context, rec);
         }
+        Scheduler.cancelMissedChecks(context, id, time == null ? "" : time);
+    }
+
+    private void notifyMissed(Context context, Store.Reminder r, String time) {
+        NotificationManager nm =
+                (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    "medicine_missed_channel", "漏服提醒", NotificationManager.IMPORTANCE_HIGH);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = new Intent(context, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= android.app.PendingIntent.FLAG_IMMUTABLE;
+        }
+        android.app.PendingIntent pi =
+                android.app.PendingIntent.getActivity(context, 7701, open, flags);
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new android.app.Notification.Builder(context, "medicine_missed_channel")
+                : new android.app.Notification.Builder(context);
+        nm.notify(7701, b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("漏服提醒：" + r.displayTitle())
+                .setContentText(time + " 的" + r.name + "还没确认吃，已记为漏服")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build());
     }
 
     static void stopService(Context context) {

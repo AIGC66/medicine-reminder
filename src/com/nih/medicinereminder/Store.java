@@ -15,6 +15,75 @@ public final class Store {
 
     public static final String PREFS = "medicine_reminder";
     private static final String KEY = "reminders_json";
+    private static final String KEY_RECORDS = "records_json";
+
+    /** 一条打卡记录：某天某时某药 已吃/漏服。 */
+    public static final class Record {
+        public long reminderId;
+        public String name = "";
+        public String date = "";   // yyyy-MM-dd（提醒当天）
+        public String time = "";   // HH:mm（提醒时间）
+        public boolean taken;      // true=已吃 false=漏服
+        public long ts;            // 记录时刻
+    }
+
+    public static List<Record> loadRecords(Context ctx) {
+        List<Record> list = new ArrayList<>();
+        try {
+            String str = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_RECORDS, "[]");
+            JSONArray arr = new JSONArray(str == null ? "[]" : str);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                Record r = new Record();
+                r.reminderId = o.optLong("reminderId");
+                r.name = o.optString("name", "");
+                r.date = o.optString("date", "");
+                r.time = o.optString("time", "");
+                r.taken = o.optBoolean("taken");
+                r.ts = o.optLong("ts");
+                list.add(r);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    /** 记一条打卡；同一次提醒只保留一条，后记的覆盖先记的（漏服后补吃以已吃为准）。 */
+    public static void addRecord(Context ctx, Record rec) {
+        List<Record> list = loadRecords(ctx);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Record old = list.get(i);
+            if (old.reminderId == rec.reminderId
+                    && old.date.equals(rec.date) && old.time.equals(rec.time)) {
+                list.remove(i);
+            }
+        }
+        list.add(rec);
+        while (list.size() > 500) list.remove(0);
+        try {
+            JSONArray arr = new JSONArray();
+            for (Record r : list) {
+                JSONObject o = new JSONObject();
+                o.put("reminderId", r.reminderId);
+                o.put("name", r.name);
+                o.put("date", r.date);
+                o.put("time", r.time);
+                o.put("taken", r.taken);
+                o.put("ts", r.ts);
+                arr.put(o);
+            }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_RECORDS, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static boolean hasTakenRecord(Context ctx, long reminderId, String date, String time) {
+        for (Record r : loadRecords(ctx)) {
+            if (r.reminderId == reminderId && r.date.equals(date)
+                    && r.time.equals(time) && r.taken) return true;
+        }
+        return false;
+    }
 
     public static final class Reminder {
         public long id;

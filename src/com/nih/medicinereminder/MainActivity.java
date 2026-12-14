@@ -278,6 +278,50 @@ public class MainActivity extends Activity {
             body.addView(c, matchWrap(12));
         }
 
+        // 打卡记录卡
+        {
+            java.util.List<Store.Record> records = Store.loadRecords(this);
+            LinearLayout rc = card();
+            rc.addView(text("打卡记录", 22, INK, true));
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+                    .format(new java.util.Date());
+            Calendar weekAgo = Calendar.getInstance();
+            weekAgo.add(Calendar.DAY_OF_YEAR, -6);
+            String weekStart = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+                    .format(weekAgo.getTime());
+            int todayTaken = 0, todayMissed = 0, weekTaken = 0, weekMissed = 0;
+            for (Store.Record rec : records) {
+                if (rec.date.equals(today)) {
+                    if (rec.taken) todayTaken++; else todayMissed++;
+                }
+                if (rec.date.compareTo(weekStart) >= 0) {
+                    if (rec.taken) weekTaken++; else weekMissed++;
+                }
+            }
+            rc.addView(text("今天：已吃 " + todayTaken + " 次"
+                    + (todayMissed > 0 ? "，漏服 " + todayMissed + " 次" : "")
+                    + "\n最近7天：已吃 " + weekTaken + " 次"
+                    + (weekMissed > 0 ? "，漏服 " + weekMissed + " 次" : ""),
+                    18, MUTED, false), matchWrap(6));
+            if (records.isEmpty()) {
+                rc.addView(text("到点点「我已吃药」就会记在这里；10分钟没确认会再提醒一次，25分钟还没确认记为漏服。",
+                        16, MUTED, false), matchWrap(8));
+            } else {
+                int shown = 0;
+                for (int i = records.size() - 1; i >= 0 && shown < 14; i--, shown++) {
+                    Store.Record rec = records.get(i);
+                    String dayLabel = rec.date.equals(today) ? "今天"
+                            : rec.date.substring(5).replace("-", "月") + "日";
+                    TextView line = text((rec.taken ? "✓ " : "✗ ")
+                                    + dayLabel + " " + rec.time + " " + rec.name
+                                    + (rec.taken ? " 已吃" : " 漏服"),
+                            18, rec.taken ? GREEN_DARK : Color.parseColor("#B3261E"), false);
+                    rc.addView(line, matchWrap(6));
+                }
+            }
+            body.addView(rc, matchWrap(14));
+        }
+
         Button add = bigButton("＋ 添加吃药提醒", GREEN, Color.WHITE, 24);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(72));
         ap.setMargins(dp(16), dp(8), dp(16), dp(18));
@@ -578,6 +622,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(MainActivity.this, AlarmActivity.class);
                 i.putExtra("id", editing.id);
                 i.putExtra("time", editing.times.isEmpty() ? "" : editing.times.get(0));
+                i.putExtra("test", true);
                 startActivity(i);
             }
         });
