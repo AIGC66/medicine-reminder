@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
-  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.6/medicine-reminder-v1.6.apk",
-  "changelog": "准时加固：每个提醒排主闹钟+3分钟备用闹钟双保险，触发时唤醒锁保活；首页新增准时诊断卡，看电池/全屏/通知开关状态和最近实际触发记录，一键修复开关，小米自启动设置直达；系统延迟送达时提醒界面会标注延迟分钟数。"
+  "versionCode": 8,
+  "versionName": "1.7",
+  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.7/medicine-reminder-v1.7.apk",
+  "changelog": "全安卓品牌适配：自动识别小米/华为/荣耀/OPPO/一加/vivo/三星/魅族，准时诊断卡按品牌给出后台开关指引并直达各品牌自启动设置；精确闹钟权限自动授予；前台服务类型适配Android 14；提醒通知锁屏可见并尝试穿透勿扰。"
 }

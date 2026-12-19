@@ -332,8 +332,9 @@ public class MainActivity extends Activity {
             StringBuilder st = new StringBuilder();
             st.append(batteryUnrestricted() ? "✓ 电池无限制\n" : "✗ 电池无限制没开（最容易导致延迟几小时）\n");
             st.append(fullScreenAllowed() ? "✓ 全屏通知\n" : "✗ 全屏通知没开\n");
-            st.append(notifOk ? "✓ 通知权限" : "✗ 通知权限没开");
-            st.append("\n小米还要手动开：自启动、后台弹出界面，省电策略选「无限制」，并在最近任务里把本应用锁定。");
+            st.append(notifOk ? "✓ 通知权限\n" : "✗ 通知权限没开\n");
+            st.append(Scheduler.canExact(this) ? "✓ 精确闹钟" : "✗ 精确闹钟没开");
+            st.append("\n本机品牌：").append(brandName()).append("。").append(brandGuide());
             dc.addView(text(st.toString(), 17, INK, false), matchWrap(8));
             String log = Scheduler.triggerLog(this);
             dc.addView(text(log.isEmpty() ? "最近触发：还没有记录"
@@ -343,12 +344,12 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { openPermissionSettings(); }
             });
             dc.addView(fix, matchWrap(12));
-            Button miui = bigButton("小米自启动设置", Color.WHITE, GREEN_DARK, 18);
+            Button miui = bigButton("打开" + brandName() + "后台设置", Color.WHITE, GREEN_DARK, 18);
             GradientDrawable mg = rounded(Color.WHITE, 16);
             mg.setStroke(dp(2), GREEN);
             miui.setBackground(mg);
             miui.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { openMiuiAutostart(); }
+                @Override public void onClick(View v) { openBrandAutostart(); }
             });
             dc.addView(miui, matchWrap(10));
             body.addView(dc, matchWrap(14));
@@ -380,26 +381,116 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    /** 直达小米自启动管理页；不是小米或打不开就去应用设置页。 */
-    private void openMiuiAutostart() {
-        try {
-            Intent i = new Intent();
-            i.setComponent(new android.content.ComponentName(
-                    "com.miui.securitycenter",
-                    "com.miui.permcenter.autostart.AutoStartManagementActivity"));
-            startActivity(i);
-            return;
-        } catch (Exception ignored) {}
+    /** 识别手机品牌，各品牌后台限制的开关位置不一样，分别给指引和直达入口。 */
+    private String brandKey() {
+        String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.ROOT);
+        if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) return "xiaomi";
+        if (m.contains("huawei")) return "huawei";
+        if (m.contains("honor")) return "honor";
+        if (m.contains("oppo") || m.contains("realme")) return "oppo";
+        if (m.contains("oneplus")) return "oneplus";
+        if (m.contains("vivo") || m.contains("iqoo")) return "vivo";
+        if (m.contains("samsung")) return "samsung";
+        if (m.contains("meizu")) return "meizu";
+        return "other";
+    }
+
+    private String brandName() {
+        switch (brandKey()) {
+            case "xiaomi": return "小米/红米";
+            case "huawei": return "华为";
+            case "honor": return "荣耀";
+            case "oppo": return "OPPO/realme";
+            case "oneplus": return "一加";
+            case "vivo": return "vivo/iQOO";
+            case "samsung": return "三星";
+            case "meizu": return "魅族";
+            default: return "本机";
+        }
+    }
+
+    private String brandGuide() {
+        switch (brandKey()) {
+            case "xiaomi":
+                return "还要手动开：自启动、后台弹出界面，省电策略选「无限制」，并在最近任务里把本应用锁定。";
+            case "huawei": case "honor":
+                return "还要手动开：应用启动管理里把本应用改成「手动管理」，自启动、关联启动、后台活动全打开；电池里关掉智能省电对本应用的限制。";
+            case "oppo": case "oneplus":
+                return "还要手动开：自启动管理里允许本应用，电池里把本应用设为「允许后台活动/不优化」，并在最近任务里锁定。";
+            case "vivo":
+                return "还要手动开：后台高耗电里允许本应用，自启动管理里允许，电池里设为不限制后台。";
+            case "samsung":
+                return "还要手动开：电池→后台使用限制里确认本应用不在「休眠/深度休眠」名单，应用电池设为「不受限制」。";
+            case "meizu":
+                return "还要手动开：自启动管理允许本应用，后台管理设为允许后台运行。";
+            default:
+                return "还要在系统设置里允许本应用自启动和后台运行，电池优化设为不限制。";
+        }
+    }
+
+    /** 直达各品牌自启动/后台管理页；打不开就去应用设置页。 */
+    private void openBrandAutostart() {
+        String[][] targets;
+        switch (brandKey()) {
+            case "xiaomi":
+                targets = new String[][]{
+                        {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"}};
+                break;
+            case "huawei":
+                targets = new String[][]{
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"}};
+                break;
+            case "honor":
+                targets = new String[][]{
+                        {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}};
+                break;
+            case "oppo": case "oneplus":
+                targets = new String[][]{
+                        {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+                        {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"}};
+                break;
+            case "vivo":
+                targets = new String[][]{
+                        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                        {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"}};
+                break;
+            case "meizu":
+                targets = new String[][]{
+                        {"com.meizu.safe", "com.meizu.safe.permission.SmartBGActivity"}};
+                break;
+            default:
+                targets = new String[0][];
+        }
+        for (String[] t : targets) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new android.content.ComponentName(t[0], t[1]));
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
         try {
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + getPackageName()));
             startActivity(i);
+            toast("在应用设置里打开自启动和后台运行，电池设为无限制");
         } catch (Exception ignored) {
-            toast("请到手机设置→应用管理→吃药提醒里打开自启动");
+            toast("请到手机设置→应用管理→吃药提醒里打开自启动和后台运行");
         }
     }
 
     private void openPermissionSettings() {
+        try {
+            if (!Scheduler.canExact(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            }
+        } catch (Exception ignored) {}
         try {
             if (!fullScreenAllowed() && Build.VERSION.SDK_INT >= 34) {
                 Intent i = new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT",

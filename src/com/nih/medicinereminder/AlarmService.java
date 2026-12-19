@@ -68,7 +68,14 @@ public class AlarmService extends Service {
         if (r == null) { stopSelf(); return START_NOT_STICKY; }
         current = r;
 
-        startForeground(NOTIFICATION_ID, buildNotification(this, r, time == null ? "" : time));
+        android.app.Notification notif = buildNotification(this, r, time == null ? "" : time);
+        if (Build.VERSION.SDK_INT >= 29) {
+            // mediaPlayback 类型与清单声明一致，Android 14 不带类型会直接崩
+            startForeground(NOTIFICATION_ID, notif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIFICATION_ID, notif);
+        }
         stopPlayers(); // 先停旧的，避免叠加
         acquireWakeLock();
         if (r.ringOn) startRing(r.voiceOn);
@@ -93,6 +100,8 @@ public class AlarmService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID, "吃药提醒", NotificationManager.IMPORTANCE_HIGH);
+                ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+                try { ch.setBypassDnd(true); } catch (Exception ignored) {}
             ch.setDescription("到时间吃药时响铃提醒");
             ch.setSound(null, null); // 声音由 AlarmService 播，避免双重响
             ch.enableVibration(false);
