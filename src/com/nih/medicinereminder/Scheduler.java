@@ -18,7 +18,7 @@ public final class Scheduler {
     private Scheduler() {}
 
     private static int requestCode(long id, int index) {
-        return (int) ((id % 100000L) * 20L + index + 1);
+        return (int) ((id % 100000L) * 40L + index + 1);
     }
 
     private static PendingIntent pending(Context ctx, long id, int index, String time, boolean snooze) {
@@ -40,6 +40,31 @@ public final class Scheduler {
     public static void markFired(Context ctx, long id, String time) {
         ctx.getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE)
                 .edit().putLong(firedKey(id, time), System.currentTimeMillis()).apply();
+    }
+
+    /** 记录一次实际触发（计划时间 vs 实际时刻），首页诊断卡展示，延迟一眼可见。 */
+    public static void logTrigger(Context ctx, String name, String plannedTime) {
+        try {
+            android.content.SharedPreferences prefs =
+                    ctx.getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE);
+            String old = prefs.getString("trigger_log", "");
+            String now = new SimpleDateFormat("M月d日 HH:mm:ss", Locale.CHINA).format(new Date());
+            String line = now + " 触发「" + name + "」(原定 " + plannedTime + ")";
+            String merged = old == null || old.isEmpty() ? line : line + "\n" + old;
+            String[] lines = merged.split("\n");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(lines.length, 5); i++) {
+                if (i > 0) sb.append("\n");
+                sb.append(lines[i]);
+            }
+            prefs.edit().putString("trigger_log", sb.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static String triggerLog(Context ctx) {
+        String s = ctx.getSharedPreferences(Store.PREFS, Context.MODE_PRIVATE)
+                .getString("trigger_log", "");
+        return s == null ? "" : s;
     }
 
     public static long lastFired(Context ctx, long id, String time) {
@@ -145,11 +170,11 @@ public final class Scheduler {
         } catch (Exception ignored) {}
     }
 
-    /** 取消某条提醒的全部闹钟（最多 19 个时间点）。 */
+    /** 取消某条提醒的全部闹钟（19 个时间点 + 19 个备用 + 稍后槽位）。 */
     public static void cancelReminder(Context ctx, long id) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        for (int i = 0; i < 19; i++) {
+        for (int i = 0; i < 39; i++) {
             PendingIntent pi = pending(ctx, id, i, "", false);
             am.cancel(pi);
         }
@@ -167,6 +192,10 @@ public final class Scheduler {
                 long when = nextTrigger(ctx, r, r.times.get(i));
                 if (when > 0) {
                     setAlarm(ctx, am, when, pending(ctx, r.id, i, r.times.get(i), false));
+                    // 双保险：3分钟后还有一个备用闹钟，主闹钟被系统吞掉时备用补响；
+                    // 主闹钟正常响过，备用会被去重挡下，不会重复响。
+                    setAlarm(ctx, am, when + 3 * 60_000L,
+                            pending(ctx, r.id, i + 20, r.times.get(i), false));
                 }
             }
         }

@@ -95,7 +95,9 @@ public class AlarmActivity extends Activity {
         root.setBackground(bg);
 
         TextView clock = new TextView(this);
-        clock.setText((time.isEmpty() ? "" : time) + (round == 1 ? " · 第2次提醒" : ""));
+        int late = getIntent().getIntExtra("lateMinutes", 0);
+        clock.setText((time.isEmpty() ? "" : time) + (round == 1 ? " · 第2次提醒" : "")
+                + (late >= 5 ? "\n原定" + time + "，系统延迟了" + late + "分钟才送达" : ""));
         clock.setTextSize(30);
         clock.setTextColor(Color.parseColor("#8D5A00"));
         clock.setGravity(Gravity.CENTER);

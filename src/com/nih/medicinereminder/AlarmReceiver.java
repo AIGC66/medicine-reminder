@@ -62,13 +62,24 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (!r.enabled && !snooze && round == 0) return;
         if (!snooze && round == 0) {
             long last = Scheduler.lastFired(context, id, time);
-            if (System.currentTimeMillis() - last < 120_000L) {
+            if (System.currentTimeMillis() - last < 10 * 60_000L) {
                 // 同一次提醒已响过(补响/重排造成)，不重复响，只把下一次排好
                 Scheduler.scheduleAll(context);
                 return;
             }
             Scheduler.markFired(context, id, time);
+            Scheduler.logTrigger(context, r.name, time);
         }
+
+        // 唤醒锁保住CPU，确保响铃服务和界面能拉起来
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                        "medicine:alarm").acquire(90_000L);
+            }
+        } catch (Exception ignored) {}
 
         // 先发全屏通知（锁屏弹大字界面），再启动响铃服务
         NotificationManager nm =
@@ -98,6 +109,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             act.putExtra("id", id);
             act.putExtra("time", time);
             act.putExtra("round", round);
+            act.putExtra("lateMinutes", lateMinutes(time));
             context.startActivity(act);
         } catch (Exception ignored) {}
 
@@ -118,6 +130,21 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
         // 每天的提醒：把明天的排上（scheduleAll 会重排全部）
         Scheduler.scheduleAll(context);
+    }
+
+    /** 实际触发比原定时间晚了多少分钟（系统延迟送达时界面会标注）。 */
+    private int lateMinutes(String time) {
+        try {
+            String[] hm = time.split(":");
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(java.util.Calendar.HOUR_OF_DAY, Integer.parseInt(hm[0]));
+            cal.set(java.util.Calendar.MINUTE, Integer.parseInt(hm[1]));
+            cal.set(java.util.Calendar.SECOND, 0);
+            long diff = System.currentTimeMillis() - cal.getTimeInMillis();
+            return diff > 0 ? (int) (diff / 60_000L) : 0;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     static void markTaken(Context context, long id, String time) {

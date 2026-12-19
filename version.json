@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5",
-  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.5/medicine-reminder-v1.5.apk",
-  "changelog": "新增漏服再提醒：到点10分钟没确认自动再响一次，25分钟还没确认记为漏服并通知；新增打卡记录：首页看今天和最近7天已吃/漏服次数与明细。"
+  "versionCode": 7,
+  "versionName": "1.6",
+  "apkUrl": "https://github.com/AIGC66/medicine-reminder/releases/download/v1.6/medicine-reminder-v1.6.apk",
+  "changelog": "准时加固：每个提醒排主闹钟+3分钟备用闹钟双保险，触发时唤醒锁保活；首页新增准时诊断卡，看电池/全屏/通知开关状态和最近实际触发记录，一键修复开关，小米自启动设置直达；系统延迟送达时提醒界面会标注延迟分钟数。"
 }

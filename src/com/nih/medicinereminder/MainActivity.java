@@ -322,6 +322,38 @@ public class MainActivity extends Activity {
             body.addView(rc, matchWrap(14));
         }
 
+        // 准时诊断卡：开关状态 + 最近实际触发记录，延迟/没响一眼定位
+        {
+            LinearLayout dc = card();
+            dc.addView(text("准时诊断", 22, INK, true));
+            boolean notifOk = Build.VERSION.SDK_INT < 33
+                    || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED;
+            StringBuilder st = new StringBuilder();
+            st.append(batteryUnrestricted() ? "✓ 电池无限制\n" : "✗ 电池无限制没开（最容易导致延迟几小时）\n");
+            st.append(fullScreenAllowed() ? "✓ 全屏通知\n" : "✗ 全屏通知没开\n");
+            st.append(notifOk ? "✓ 通知权限" : "✗ 通知权限没开");
+            st.append("\n小米还要手动开：自启动、后台弹出界面，省电策略选「无限制」，并在最近任务里把本应用锁定。");
+            dc.addView(text(st.toString(), 17, INK, false), matchWrap(8));
+            String log = Scheduler.triggerLog(this);
+            dc.addView(text(log.isEmpty() ? "最近触发：还没有记录"
+                    : "最近触发：\n" + log, 16, MUTED, false), matchWrap(8));
+            Button fix = bigButton("一键修复开关", ORANGE, Color.WHITE, 18);
+            fix.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openPermissionSettings(); }
+            });
+            dc.addView(fix, matchWrap(12));
+            Button miui = bigButton("小米自启动设置", Color.WHITE, GREEN_DARK, 18);
+            GradientDrawable mg = rounded(Color.WHITE, 16);
+            mg.setStroke(dp(2), GREEN);
+            miui.setBackground(mg);
+            miui.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openMiuiAutostart(); }
+            });
+            dc.addView(miui, matchWrap(10));
+            body.addView(dc, matchWrap(14));
+        }
+
         Button add = bigButton("＋ 添加吃药提醒", GREEN, Color.WHITE, 24);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(72));
         ap.setMargins(dp(16), dp(8), dp(16), dp(18));
@@ -346,6 +378,25 @@ public class MainActivity extends Activity {
         });
         root.addView(upd, up);
         setContentView(root);
+    }
+
+    /** 直达小米自启动管理页；不是小米或打不开就去应用设置页。 */
+    private void openMiuiAutostart() {
+        try {
+            Intent i = new Intent();
+            i.setComponent(new android.content.ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception ignored) {
+            toast("请到手机设置→应用管理→吃药提醒里打开自启动");
+        }
     }
 
     private void openPermissionSettings() {
